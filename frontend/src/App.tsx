@@ -27,6 +27,7 @@ import {
   type AppVehicle,
   type AppointmentStatus,
 } from "./data/avisar-db"
+import { api, checkHealth, diffById, isOnline, setToken, type Health } from "./api"
 
 type Screen = "home" | "login" | "scanner" | "results" | "detail" | "subscribe" | "queries" | "my-alerts" | "dealers" | "booking" | "booking-ok" | "my-appointments" | "education"
 type Risk = "CRÍTICO" | "ALTO" | "MEDIO"
@@ -37,6 +38,8 @@ interface User {
   id: string
   name: string
   email: string
+  /** Token de sesión del servidor; vacío en modo demo local. */
+  token?: string
 }
 
 const riskStyles: Record<Risk, string> = {
@@ -421,22 +424,30 @@ function HomeScreen({
       return
     }
     setLoading(true)
-    window.setTimeout(() => {
-      const vehicle = demo
-        ? DEMO_VEHICLES[demo]()
-        : mode === "plate"
-          ? findVehicle({ mode: "plate", plate })
-          : mode === "vin"
-            ? findVehicle({ mode: "vin", vin })
-            : findVehicle({ mode: "data", brand, model, version, year })
-
+    const input =
+      mode === "plate"
+        ? ({ mode: "plate", plate } as const)
+        : mode === "vin"
+          ? ({ mode: "vin", vin } as const)
+          : ({ mode: "data", brand, model, version, year } as const)
+    const lookupLocal = () => (demo ? DEMO_VEHICLES[demo]() : findVehicle(input))
+    const run = async () => {
+      let vehicle: AppVehicle | null
+      if (!demo && isOnline()) {
+        // Consulta real contra la API; si el servidor falla, sigue con la base local.
+        vehicle = await api.search(input).catch(() => lookupLocal())
+      } else {
+        await new Promise((resolve) => window.setTimeout(resolve, 900))
+        vehicle = lookupLocal()
+      }
       setLoading(false)
       if (!vehicle) {
         setNotFound(true)
         return
       }
       onSearch(vehicle)
-    }, 900)
+    }
+    void run()
   }
 
   return (
@@ -1800,7 +1811,10 @@ function DealersScreen({
 }) {
   const [query, setQuery] = useState("")
   const [selectedId, setSelectedId] = useState("")
-  const allDealers = dealersOf(vehicle.brand)
+  const [allDealers, setAllDealers] = useState<AppDealer[]>(() => dealersOf(vehicle.brand))
+  useEffect(() => {
+    if (isOnline()) void api.dealers(vehicle.brand).then(setAllDealers).catch(() => undefined)
+  }, [vehicle.brand])
   const dealers = allDealers.filter((dealer) =>
     `${dealer.name} ${dealer.address} ${dealer.neighborhood}`
       .toLowerCase()
@@ -1934,7 +1948,10 @@ function BookingScreen({
     destination: string,
   ) => void
 }) {
-  const days = appointmentDays(dealer.id)
+  const [days, setDays] = useState(() => appointmentDays(dealer.id))
+  useEffect(() => {
+    if (isOnline()) void api.days(dealer.id).then(setDays).catch(() => undefined)
+  }, [dealer.id])
   const existingAlert = alerts.find(
     (alert) => alert.plate === vehicle.plate && alert.active,
   )
@@ -2728,8 +2745,21 @@ function LoginScreen({
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (isOnline()) {
+      try {
+        const { token, user } = await api.login(email, password)
+        onLogin({ ...user, token })
+      } catch (err) {
+        setError(
+          (err as { status?: number }).status === 401
+            ? "El e-mail o la contraseña no son correctos."
+            : "No pudimos conectar con el servidor. Probá de nuevo.",
+        )
+      }
+      return
+    }
     const authenticatedUser = authenticate(email, password)
     if (!authenticatedUser) {
       setError("El e-mail o la contraseña no son correctos.")
@@ -2955,6 +2985,69 @@ export default function App() {
       : [],
   )
 
+  /* ---------- Conexión con el servidor (API REST) ---------- */
+  const [health, setHealth] = useState<Health | null>(null)
+  const [syncError, setSyncError] = useState("")
+  type Snapshot = {
+    queries: AppVehicle[]
+    alerts: AppAlert[]
+    repairs: Record<string, RepairStatus>
+    appointments: AppAppointment[]
+  }
+  /** Último estado que coincide con el servidor; null mientras no hay sesión con el servidor. */
+  const synced = useRef<Snapshot | null>(null)
+
+  const loadFromServer = async () => {
+    const st = await api.state()
+    const repairs = st.repairStatuses as Record<string, RepairStatus>
+    synced.current = { queries: st.queries, alerts: st.alerts, repairs, appointments: st.appointments }
+    setQueries(st.queries)
+    setAlerts(st.alerts)
+    setRepairStatuses(repairs)
+    setAppointments(st.appointments)
+  }
+
+  useEffect(() => {
+    setToken(user?.token)
+    void checkHealth().then(async (h) => {
+      setHealth(h)
+      if (!user?.token) return
+      if (!h) {
+        // La sesión era del servidor y el servidor no está: se vuelve al modo demo local.
+        setUser(null)
+        return
+      }
+      await loadFromServer().catch(() => setUser(null))
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Envía al servidor cada cambio de la cuenta: consultas, alertas, estados de reparación y turnos.
+  useEffect(() => {
+    const prev = synced.current
+    if (!prev || !user?.token || !isOnline()) return
+    synced.current = { queries, alerts, repairs: repairStatuses, appointments }
+    void (async () => {
+      try {
+        if (JSON.stringify(prev.queries) !== JSON.stringify(queries)) await api.saveQueries(queries)
+        const da = diffById(prev.alerts, alerts)
+        for (const a of da.created) await api.createAlert(a)
+        for (const a of da.updated) await api.updateAlert(a)
+        for (const id of da.deleted) await api.deleteAlert(id)
+        const changed = Object.fromEntries(
+          Object.entries(repairStatuses).filter(([k, v]) => prev.repairs[k] !== v),
+        )
+        if (Object.keys(changed).length) await api.saveRepairs(changed)
+        const dp = diffById(prev.appointments, appointments)
+        for (const a of [...dp.created, ...dp.updated]) await api.saveAppointment(a)
+        setSyncError("")
+      } catch (err) {
+        setSyncError((err as Error).message || "No se pudo guardar en el servidor.")
+        await loadFromServer().catch(() => undefined)
+      }
+    })()
+  }, [queries, alerts, repairStatuses, appointments, user?.token])
+
   useEffect(() => {
     if (user?.id) {
       localStorage.setItem(
@@ -3116,6 +3209,9 @@ export default function App() {
           setScreen("login")
         }}
         onLogout={() => {
+          if (user?.token) void api.logout()
+          synced.current = null
+          setToken(undefined)
           setQueries([])
           setAlerts([])
           setRepairStatuses({})
@@ -3133,7 +3229,12 @@ export default function App() {
         {screen === "login" && (
           <LoginScreen
             onLogin={(loggedUser) => {
-              loadAccount(loggedUser.id)
+              if (loggedUser.token) {
+                setToken(loggedUser.token)
+                void loadFromServer()
+              } else {
+                loadAccount(loggedUser.id)
+              }
               setUser(loggedUser)
               setScreen(intendedScreen)
               window.scrollTo({ top: 0, behavior: "smooth" })
@@ -3362,6 +3463,25 @@ export default function App() {
         )}
       </div>
       <Footer onNav={navigate} />
+      <ServerBadge health={health} error={syncError} onClose={() => setSyncError("")} />
+    </div>
+  )
+}
+
+/** Indica si la app está conectada al servidor de AvisAR o funciona en modo demo local. */
+function ServerBadge({ health, error, onClose }: { health: Health | null; error: string; onClose: () => void }) {
+  if (error)
+    return (
+      <div role="alert" className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-md items-start gap-3 rounded-xl bg-red px-4 py-3 text-sm text-white shadow-lg">
+        <span className="flex-1">{error}</span>
+        <button onClick={onClose} className="cursor-pointer font-bold" aria-label="Cerrar aviso">×</button>
+      </div>
+    )
+  if (!import.meta.env.VITE_API_URL) return null
+  return (
+    <div className="fixed bottom-3 left-3 z-40 rounded-full border border-border bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-muted shadow-sm">
+      <span className={`mr-1.5 inline-block size-2 rounded-full ${health ? "bg-green" : "bg-amber"}`} />
+      {health ? `Servidor conectado · WhatsApp ${health.whatsapp}` : "Servidor no disponible · modo demo local"}
     </div>
   )
 }

@@ -1,0 +1,15 @@
+# Servicio systemd para el VPS: la API arranca sola y se reinicia si se cae.
+# Copiar a /etc/systemd/system/ y ejecutar: sudo systemctl enable --now avisar-api
+[Unit]
+Description=AvisAR API
+After=network.target mysql.service
+
+[Service]
+WorkingDirectory=/opt/avisar/backend
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+User=avisar
+EnvironmentFile=/opt/avisar/backend/.env
+
+[Install]
+WantedBy=multi-user.target

@@ -16,7 +16,7 @@ formato válido y coherente con el año). Las campañas son ficticias (código D
 Conserva intactos los vehículos, campañas y cuentas originales de la demo.
 
 Uso:
-  python3 scripts/ampliar_datos_demo.py --altas ALTAS.csv --transferencias T1.csv [T2.csv ...]
+  python3 frontend/scripts/ampliar_datos_demo.py --altas ALTAS.csv --transferencias T1.csv [T2.csv ...]
 Requiere pandas. Es reproducible: con los mismos archivos genera los mismos datos.
 """
 import argparse
@@ -357,8 +357,14 @@ def main() -> None:
     args = ap.parse_args()
 
     # Siempre parte de la base original (rama main) para que el resultado sea reproducible
-    src = subprocess.run(["git", "-C", str(ROOT), "show", "origin/main:src/data/avisar-db.ts"],
-                         capture_output=True, text=True, check=True).stdout
+    # La ruta cambió al separar front y back: se prueba la nueva y, si no existe, la anterior.
+    for ref in ("origin/main:frontend/src/data/avisar-db.ts", "origin/main:src/data/avisar-db.ts"):
+        res = subprocess.run(["git", "-C", str(ROOT), "show", ref], capture_output=True, text=True)
+        if res.returncode == 0:
+            src = res.stdout
+            break
+    else:
+        raise SystemExit("No se encontró avisar-db.ts en origin/main")
     tables = {}
     for name in ["USERS", "VEHICLES", "OWNERSHIPS", "CAMPAIGNS", "ALERTS", "QUERY_HISTORY"]:
         a, b = find_array(src, name)
