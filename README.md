@@ -28,6 +28,8 @@ npm run build    # build de producción en frontend/dist/
 
 Sin la variable `VITE_API_URL`, la webapp funciona en **modo demo local**: los datos viven en el navegador, como en el prototipo. Con `VITE_API_URL=http://localhost:3000` (archivo `frontend/.env.local`, ver `frontend/.env.example`) se conecta a la API; si el servidor no responde, vuelve sola al modo local. Un indicador abajo a la izquierda muestra en qué modo está.
 
+La webapp publicada en Vercel también puede usar un servidor propio sin cambiar la configuración de Vercel: abrí https://avisar-eta.vercel.app/?api=local en la computadora donde corre el backend (queda recordado en ese navegador). Con `?api=off` vuelve al modo demo local. Chrome puede pedir permiso para acceder a la red local: hay que aceptarlo.
+
 Cuentas demo: `usuario@avisar.com` / `segura123` y `martina@demo.avisar.com` / `demo1234` (vehículos del parque real).
 
 ## Datos

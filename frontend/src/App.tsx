@@ -27,7 +27,7 @@ import {
   type AppVehicle,
   type AppointmentStatus,
 } from "./data/avisar-db"
-import { api, checkHealth, diffById, isOnline, setToken, type Health } from "./api"
+import { api, apiConfigured, checkHealth, diffById, isOnline, setToken, type Health } from "./api"
 
 type Screen = "home" | "login" | "scanner" | "results" | "detail" | "subscribe" | "queries" | "my-alerts" | "dealers" | "booking" | "booking-ok" | "my-appointments" | "education"
 type Risk = "CRÍTICO" | "ALTO" | "MEDIO"
@@ -3477,7 +3477,7 @@ function ServerBadge({ health, error, onClose }: { health: Health | null; error:
         <button onClick={onClose} className="cursor-pointer font-bold" aria-label="Cerrar aviso">×</button>
       </div>
     )
-  if (!import.meta.env.VITE_API_URL) return null
+  if (!apiConfigured()) return null
   return (
     <div className="fixed bottom-3 left-3 z-40 rounded-full border border-border bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-muted shadow-sm">
       <span className={`mr-1.5 inline-block size-2 rounded-full ${health ? "bg-green" : "bg-amber"}`} />

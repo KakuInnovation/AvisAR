@@ -2,7 +2,27 @@
 // la app funciona en modo demo local (datos en el navegador), como el prototipo original.
 import type { AppAlert, AppAppointment, AppDealer, AppVehicle, AppointmentDay, SearchInput } from "./data/avisar-db"
 
-const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || ""
+/**
+ * Dirección de la API. Orden de prioridad:
+ * 1. VITE_API_URL (build local con frontend/.env.local).
+ * 2. Parámetro ?api= en la URL, que queda recordado en este navegador:
+ *    ?api=local → http://localhost:3000 · ?api=https://otra-url → esa URL · ?api=off → modo demo local.
+ * Sin ninguno, la app no intenta conectarse a nada y funciona en modo demo local.
+ */
+function resolveBase(): string {
+  const fromEnv = (import.meta.env.VITE_API_URL as string | undefined) || ""
+  if (fromEnv) return fromEnv.replace(/\/$/, "")
+  try {
+    const param = new URLSearchParams(window.location.search).get("api")
+    if (param === "off") localStorage.removeItem("avisar-api")
+    else if (param === "local") localStorage.setItem("avisar-api", "http://localhost:3000")
+    else if (param && /^https?:\/\//.test(param)) localStorage.setItem("avisar-api", param)
+    return (localStorage.getItem("avisar-api") || "").replace(/\/$/, "")
+  } catch {
+    return ""
+  }
+}
+const BASE = resolveBase()
 let online = false
 let token = ""
 
