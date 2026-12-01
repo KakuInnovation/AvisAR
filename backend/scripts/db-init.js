@@ -8,9 +8,9 @@ import { config } from "../src/config.js"
 const here = path.dirname(fileURLToPath(import.meta.url))
 const rootUser = process.env.DB_ROOT_USER || "root"
 const rootPassword = process.env.DB_ROOT_PASSWORD || ""
-const { host, port, user, password, database } = config.db
+const { host, port, user, password, database, allowPublicKeyRetrieval } = config.db
 
-const admin = await mysql.createConnection({ host, port, user: rootUser, password: rootPassword, multipleStatements: true })
+const admin = await mysql.createConnection({ host, port, user: rootUser, password: rootPassword, multipleStatements: true, allowPublicKeyRetrieval })
 await admin.query(`CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
 await admin.query(`CREATE USER IF NOT EXISTS ?@'localhost' IDENTIFIED BY ?`, [user, password])
 await admin.query(`ALTER USER ?@'localhost' IDENTIFIED BY ?`, [user, password])

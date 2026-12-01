@@ -11,6 +11,9 @@ export const config = {
     user: env.DB_USER || "avisar",
     password: env.DB_PASSWORD || "",
     database: env.DB_NAME || "avisar",
+    // MySQL 8 pide la clave pública del servidor para autenticar sin TLS. Solo se permite
+    // cuando la base está en la misma máquina, donde la conexión no pasa por ninguna red.
+    allowPublicKeyRetrieval: ["127.0.0.1", "localhost", "::1"].includes(env.DB_HOST || "127.0.0.1"),
   },
   whatsapp: {
     token: env.WHATSAPP_TOKEN || "",
